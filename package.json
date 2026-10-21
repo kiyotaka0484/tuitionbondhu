@@ -1,0 +1,65 @@
+{
+  "name": "tuitionbondhu",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TuitionBondhu - white-label tuition media agency management SaaS for Bangladesh",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "setup": "npm install && npm run db:start && npm run db:migrate && npm run db:seed",
+    "db:start": "node scripts/local-postgres.mjs start",
+    "db:stop": "node scripts/local-postgres.mjs stop",
+    "db:status": "node scripts/local-postgres.mjs status",
+    "db:migrate": "prisma migrate deploy",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:generate": "prisma generate",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:reset": "prisma migrate reset --force",
+    "dev": "npm run dev --workspaces --if-present",
+    "dev:api": "npm run dev -w @tuitionbondhu/api",
+    "dev:web": "npm run dev -w @tuitionbondhu/web",
+    "build": "npm run build -w @tuitionbondhu/api && npm run build -w @tuitionbondhu/web",
+    "start": "npm run start -w @tuitionbondhu/api",
+    "typecheck": "npm run typecheck -w @tuitionbondhu/api && npm run typecheck -w @tuitionbondhu/web",
+    "lint": "npm run lint -w @tuitionbondhu/api && npm run lint -w @tuitionbondhu/web",
+    "test": "npm run test -w @tuitionbondhu/api && npm run test -w @tuitionbondhu/web",
+    "test:api": "npm run test -w @tuitionbondhu/api",
+    "test:web": "npm run test -w @tuitionbondhu/web",
+    "test:e2e": "playwright test --config tests/e2e/playwright.config.ts",
+    "test:e2e:install": "playwright install --with-deps chromium",
+    "audit:deps": "npm audit --omit=dev"
+  },
+  "overrides": {
+    "deepmerge-ts": "^8.0.2",
+    "effect": "^3.22.3"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@types/node": "24.9.1",
+    "@types/pg": "^8.15.5",
+    "embedded-postgres": "17.5.0-beta.15",
+    "pg": "^8.16.3",
+    "prisma": "6.16.2",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3"
+  },
+  "allowScripts": {
+    "prisma@6.16.2": true,
+    "@prisma/engines@6.16.2": true,
+    "@prisma/client@6.16.2": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true,
+    "@tailwindcss/oxide@4.1.14": true,
+    "@embedded-postgres/windows-x64@17.5.0-beta.15": true
+  }
+}

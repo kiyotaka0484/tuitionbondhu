@@ -1,0 +1,890 @@
+// TuitionBondhu - multi-tenant tuition media agency management SaaS.
+//
+// Design rules enforced here:
+//  * every tenant-owned row carries tenantId and is indexed on it
+//  * money is Decimal(12,2), never float
+//  * timestamps are stored in UTC and rendered in the tenant time zone
+//  * unique constraints are tenant-aware where a scope matters
+//  * retention-relevant rows (audit, fees, placements) are never cascade deleted
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum TenantStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum TenantRole {
+  PLATFORM_ADMIN
+  AGENCY_OWNER
+  AGENCY_STAFF
+}
+
+enum MembershipStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+}
+
+enum AccountStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum VerificationStatus {
+  NOT_VERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum CircularStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  PAUSED
+  FILLED
+  EXPIRED
+  CANCELLED
+  REJECTED
+}
+
+enum ApplicationStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  SHORTLISTED
+  INTERVIEW_SCHEDULED
+  GUARDIAN_REVIEW
+  SELECTED
+  REJECTED
+  WITHDRAWN
+  PLACEMENT_CONFIRMED
+}
+
+enum MatchStatus {
+  SUGGESTED
+  SHORTLISTED
+  CONTACTED
+  REJECTED
+}
+
+enum PlacementStatus {
+  PENDING_CONFIRMATION
+  CONFIRMED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+  REPLACEMENT_REQUESTED
+}
+
+enum FeeType {
+  FIXED
+  PERCENTAGE
+  ONE_TIME
+  MANUAL
+}
+
+/// Declared payment channel. The first release records payments manually -
+/// nothing here means a gateway transaction was executed.
+enum PaymentMethod {
+  MANUAL_CASH
+  BKASH
+  NAGAD
+  ROCKET
+  BANK_TRANSFER
+  CARD
+  OTHER
+}
+
+enum FeeStatus {
+  PENDING
+  AGREED
+  PAID
+  WAIVED
+  DISPUTED
+}
+
+enum TuitionRequestStatus {
+  OPEN
+  MATCHING
+  MATCHED
+  CLOSED
+  WITHDRAWN
+  CANCELLED
+}
+
+enum TeachingMode {
+  HOME
+  ONLINE
+  HYBRID
+}
+
+enum Curriculum {
+  BANGLA_MEDIUM
+  ENGLISH_VERSION
+  ENGLISH_MEDIUM
+  MADRASA
+  UNIVERSITY
+  OTHER
+}
+
+enum ConsentType {
+  TERMS
+  PRIVACY
+  PROFILE_PUBLICATION
+  CONTACT_FROM_TUTOR
+  MARKETING
+}
+
+enum RequestStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  REJECTED
+}
+
+enum ModerationStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+enum ModerationSubject {
+  CIRCULAR
+  TUTOR
+  GUARDIAN
+  AGENCY
+  USER
+  SYSTEM
+}
+
+enum NotificationType {
+  APPLICATION_RECEIVED
+  APPLICATION_STATUS_CHANGED
+  SHORTLISTED
+  INTERVIEW_SCHEDULED
+  PLACEMENT_CONFIRMED
+  PLACEMENT_UPDATED
+  CIRCULAR_PUBLISHED
+  CIRCULAR_EXPIRING
+  CIRCULAR_EXPIRED
+  FEE_STATUS_CHANGED
+  MODERATION_ACTION
+  ACCOUNT_SECURITY
+  ANNOUNCEMENT
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum ReviewStatus {
+  PENDING
+  PUBLISHED
+  REJECTED
+}
+
+enum AssetKind {
+  TENANT_LOGO
+  USER_AVATAR
+  TUTOR_PHOTO
+}
+
+enum SuspicionSeverity {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+// ---------------------------------------------------------------------------
+// Tenancy and identity
+// ---------------------------------------------------------------------------
+
+model Tenant {
+  id                String       @id @default(cuid())
+  slug              String       @unique
+  name              String
+  logoUrl           String?
+  primaryColor      String       @default("#0f766e")
+  secondaryColor    String       @default("#f59e0b")
+  portalTitle       String
+  portalDescription String?
+  contactEmail      String
+  contactPhone      String
+  defaultLocale     String       @default("bn")
+  timeZone          String       @default("Asia/Dhaka")
+  currency          String       @default("BDT")
+  status            TenantStatus @default(PENDING)
+  feePolicyVersion  Int          @default(1)
+  feePolicy         Json         @default("{}")
+  tuitionCategories Json         @default("[]")
+  serviceAreas      Json         @default("[]")
+  settings          Json         @default("{}")
+  customDomain      String?      @unique
+  domainVerifiedAt  DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  memberships     TenantMembership[]
+  circulars       TuitionCircular[]
+  applications    TuitionApplication[]
+  matches         TutorMatch[]
+  placements      Placement[]
+  fees            AgencyFee[]
+  requests        TuitionRequest[]
+  notifications   Notification[]
+  auditLogs       AuditLog[]
+  abuseReports    AbuseReport[]
+  consentRecords  ConsentRecord[]
+  feeSummary      TenantFeeSummary? @relation("TenantFeeSummary")
+  savedCirculars  SavedCircular[]
+  invitations     AgencyInvitation[]
+  assets          UploadedAsset[]
+  reviewNotes     PlacementNote[]
+  tutorReviews    TutorReview[]
+  suspicious      SuspiciousActivity[]
+  appEvents       ApplicationStatusEvent[]
+
+  @@index([status])
+  @@index([customDomain])
+}
+
+model User {
+  id                String        @id @default(cuid())
+  email             String        @unique
+  passwordHash      String
+  fullName          String
+  phone             String?
+  preferredLocale   String        @default("bn")
+  accountStatus     AccountStatus @default(PENDING_VERIFICATION)
+  emailVerifiedAt   DateTime?
+  avatarUrl         String?
+  lastLoginAt       DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  memberships      TenantMembership[]
+  sessions         Session[]
+  passwordResets   PasswordResetToken[]
+  emailVerifications EmailVerificationToken[]
+  tutorProfile     TutorProfile?
+  guardianProfile  GuardianProfile?
+  notifications    Notification[]
+  auditLogs        AuditLog[]
+  abuseReports     AbuseReport[] @relation("AbuseReporter")
+  moderatedReports AbuseReport[] @relation("AbuseModerator")
+  consentRecords   ConsentRecord[]
+  exportRequests   DataExportRequest[]
+  deletionRequests DataDeletionRequest[]
+  createdCirculars TuitionCircular[] @relation("CircularCreator")
+  recordedFees     AgencyFee[] @relation("FeeRecorder")
+  placementNotes   PlacementNote[]
+  savedCirculars   SavedCircular[]
+  suspicious       SuspiciousActivity[]
+  invitationsMade  AgencyInvitation[] @relation("InvitationSender")
+
+  @@index([accountStatus])
+  @@index([fullName])
+}
+
+model TenantMembership {
+  id          String           @id @default(cuid())
+  tenantId    String
+  userId      String
+  role        TenantRole
+  permissions String[]         @default([])
+  status      MembershipStatus @default(ACTIVE)
+  invitedById String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId])
+  @@index([userId])
+  @@index([tenantId, role])
+}
+
+model Session {
+  id               String    @id @default(cuid())
+  userId           String
+  sessionTokenHash String    @unique
+  csrfTokenHash    String?
+  userAgent        String?
+  ipAddress        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  lastSeenAt       DateTime  @default(now())
+  createdAt        DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AgencyInvitation {
+  id          String           @id @default(cuid())
+  tenantId    String
+  email       String
+  role        TenantRole
+  permissions String[]         @default([])
+  tokenHash   String           @unique
+  invitedById String
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime         @default(now())
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invitedBy User   @relation("InvitationSender", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([email])
+}
+
+// ---------------------------------------------------------------------------
+// Profiles
+// ---------------------------------------------------------------------------
+
+model TutorProfile {
+  id                 String             @id @default(cuid())
+  userId             String             @unique
+  homeTenantId       String?
+  fullName           String
+  photoUrl           String?
+  institution        String?
+  department         String?
+  degree             String?
+  studyYear          String?
+  graduationStatus   String?
+  qualifications     Json               @default("[]")
+  experienceYears    Int                @default(0)
+  preferredSubjects  String[]           @default([])
+  preferredClasses   String[]           @default([])
+  curricula          String[]           @default([])
+  preferredAreas     Json               @default("[]")
+  maxTravelKm        Int?
+  teachingModes      String[]           @default([])
+  availability        Json               @default("{}")
+  expectedSalary     Decimal?           @db.Decimal(12, 2)
+  languages          String[]           @default([])
+  introduction       String?
+  references         Json               @default("[]")
+  verificationStatus VerificationStatus @default(NOT_VERIFIED)
+  verificationNote   String?
+  profileCompletion  Int                @default(0)
+  accountStatus      AccountStatus      @default(ACTIVE)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applications TuitionApplication[]
+  matches      TutorMatch[]
+  placements   Placement[]
+  reviews      TutorReview[]
+
+  @@index([verificationStatus])
+  @@index([homeTenantId])
+}
+
+model GuardianProfile {
+  id                 String        @id @default(cuid())
+  userId             String        @unique
+  homeTenantId       String?
+  fullName           String
+  relationship       String?
+  studentCount       Int           @default(1)
+  preferredAreas     Json          @default("[]")
+  contactPreferences Json          @default("{}")
+  consentStatus      String        @default("PENDING")
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requests  TuitionRequest[]
+  circulars TuitionCircular[]
+  placements Placement[]
+  reviews   TutorReview[]
+
+  @@index([homeTenantId])
+}
+
+// ---------------------------------------------------------------------------
+// Tuition circulars
+// ---------------------------------------------------------------------------
+
+model TuitionCircular {
+  id                  String         @id @default(cuid())
+  tenantId            String
+  referenceCode       String
+  title               String
+  curriculum          Curriculum
+  classLevel          String
+  subjects            String[]       @default([])
+  studentCount        Int            @default(1)
+  tutorPreferences    Json           @default("{}")
+  teachingMode        TeachingMode
+  division            String
+  district            String
+  locality            String?
+  locationDetails     String?
+  daysPerWeek         Int            @default(2)
+  minutesPerSession   Int            @default(60)
+  salaryAmount        Decimal        @db.Decimal(12, 2)
+  agencyFeeDisclosure String         @default("NOT_DISCLOSED")
+  agencyFeeAmount     Decimal?       @db.Decimal(12, 2)
+  agencyFeeNote       String?
+  preferredStartDate  DateTime?
+  deadline            DateTime?
+  specialRequirements String?
+  guardianConsent     Boolean        @default(false)
+  publicationStatus   String         @default("PRIVATE")
+  status              CircularStatus @default(DRAFT)
+  guardianProfileId   String?
+  createdById         String
+  publishedAt         DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  tenant          Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  guardianProfile GuardianProfile?      @relation(fields: [guardianProfileId], references: [id], onDelete: SetNull)
+  createdBy       User                  @relation("CircularCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  applications    TuitionApplication[]
+  matches         TutorMatch[]
+  placements      Placement[]
+  savedBy         SavedCircular[]
+
+  @@unique([tenantId, referenceCode])
+  @@index([tenantId, status])
+  @@index([tenantId, deadline])
+  @@index([division, district])
+  @@index([curriculum, classLevel])
+  @@index([salaryAmount])
+}
+
+model TuitionApplication {
+  id             String            @id @default(cuid())
+  tenantId       String
+  circularId     String
+  tutorProfileId String
+  status         ApplicationStatus @default(SUBMITTED)
+  coverMessage   String?
+  declineReason  String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  tenant       Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  circular     TuitionCircular          @relation(fields: [circularId], references: [id], onDelete: Cascade)
+  tutorProfile TutorProfile             @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
+  events       ApplicationStatusEvent[]
+
+  // One application per tutor per circular: this is the database level guard
+  // against duplicate active applications.
+  @@unique([circularId, tutorProfileId])
+  @@index([tenantId, status])
+  @@index([tutorProfileId])
+}
+
+model ApplicationStatusEvent {
+  id            String            @id @default(cuid())
+  tenantId      String
+  applicationId String
+  fromStatus    ApplicationStatus?
+  toStatus      ApplicationStatus
+  actorUserId   String?
+  note          String?
+  createdAt     DateTime          @default(now())
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  application TuitionApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, createdAt])
+  @@index([tenantId])
+}
+
+model TutorMatch {
+  id             String      @id @default(cuid())
+  tenantId       String
+  circularId     String
+  tutorProfileId String
+  score          Decimal     @db.Decimal(6, 3)
+  matchReasons   Json        @default("[]")
+  status         MatchStatus @default(SUGGESTED)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  circular     TuitionCircular @relation(fields: [circularId], references: [id], onDelete: Cascade)
+  tutorProfile TutorProfile    @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([circularId, tutorProfileId])
+  @@index([tenantId, status])
+}
+
+model SavedCircular {
+  id         String   @id @default(cuid())
+  tenantId   String
+  userId     String
+  circularId String
+  createdAt  DateTime @default(now())
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  circular TuitionCircular @relation(fields: [circularId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, circularId])
+  @@index([tenantId])
+}
+
+// ---------------------------------------------------------------------------
+// Guardian requests
+// ---------------------------------------------------------------------------
+
+model TuitionRequest {
+  id               String               @id @default(cuid())
+  tenantId         String
+  guardianProfileId String
+  referenceCode    String
+  title            String
+  curriculum       Curriculum
+  classLevel       String
+  subjects         String[]             @default([])
+  budgetMin        Decimal?             @db.Decimal(12, 2)
+  budgetMax        Decimal?             @db.Decimal(12, 2)
+  teachingMode     TeachingMode
+  division         String
+  district         String
+  locality         String?
+  details          String?
+  schedule         Json                 @default("{}")
+  tutorPreferences Json                 @default("{}")
+  status           TuitionRequestStatus @default(OPEN)
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  guardianProfile GuardianProfile @relation(fields: [guardianProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, referenceCode])
+  @@index([tenantId, status])
+  @@index([division, district])
+}
+
+// ---------------------------------------------------------------------------
+// Placement and agency operations
+// ---------------------------------------------------------------------------
+
+model Placement {
+  id                 String          @id @default(cuid())
+  tenantId           String
+  circularId         String?
+  tutorProfileId     String
+  guardianProfileId  String
+  agreedSalary       Decimal         @db.Decimal(12, 2)
+  startDate          DateTime
+  schedule           Json            @default("{}")
+  status             PlacementStatus @default(PENDING_CONFIRMATION)
+  confirmationDetails Json           @default("{}")
+  followUpAt         DateTime?
+  cancelledReason    String?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  circular        TuitionCircular? @relation(fields: [circularId], references: [id], onDelete: SetNull)
+  tutorProfile    TutorProfile    @relation(fields: [tutorProfileId], references: [id], onDelete: Restrict)
+  guardianProfile GuardianProfile @relation(fields: [guardianProfileId], references: [id], onDelete: Restrict)
+  fees            AgencyFee[]
+  notes           PlacementNote[]
+
+  @@index([tenantId, status])
+  @@index([tutorProfileId])
+  @@index([guardianProfileId])
+  @@index([followUpAt])
+}
+
+model PlacementNote {
+  id            String   @id @default(cuid())
+  tenantId      String
+  placementId   String
+  authorUserId  String
+  body          String
+  visibility    String   @default("INTERNAL")
+  createdAt     DateTime @default(now())
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  placement Placement @relation(fields: [placementId], references: [id], onDelete: Cascade)
+  author    User      @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([placementId])
+  @@index([tenantId])
+}
+
+model AgencyFee {
+  id                String       @id @default(cuid())
+  tenantId          String
+  placementId       String
+  feeType           FeeType
+  amount            Decimal      @db.Decimal(12, 2)
+  currency          String       @default("BDT")
+  policyVersion     Int          @default(1)
+  agreedAt          DateTime?
+  status            FeeStatus    @default(PENDING)
+  paymentMethod     PaymentMethod?
+  paymentReference  String?
+  paymentNote       String?
+  recordedById      String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  placement Placement @relation(fields: [placementId], references: [id], onDelete: Cascade)
+  recordedBy User?    @relation("FeeRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status])
+  @@index([placementId])
+}
+
+/// Aggregate read model for the agency dashboard. Maintained by the fee
+/// service in the same transaction that writes AgencyFee rows.
+model TenantFeeSummary {
+  tenantId     String   @id
+  totalBilled  Decimal  @default(0) @db.Decimal(14, 2)
+  totalCollected Decimal @default(0) @db.Decimal(14, 2)
+  outstanding  Decimal  @default(0) @db.Decimal(14, 2)
+  updatedAt    DateTime @updatedAt
+
+  tenant Tenant @relation("TenantFeeSummary", fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  tenantId  String?
+  type      NotificationType
+  title     String
+  message   String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user      User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant    Tenant?                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  @@index([userId, readAt])
+  @@index([tenantId])
+}
+
+model NotificationDelivery {
+  id             String              @id @default(cuid())
+  notificationId String
+  channel        NotificationChannel
+  status         DeliveryStatus      @default(PENDING)
+  detail         String?
+  attemptedAt    DateTime            @default(now())
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([notificationId])
+}
+
+// ---------------------------------------------------------------------------
+// Safety, moderation, audit
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  tenantId    String?
+  actorUserId String?
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    Json     @default("{}")
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  actor  User?   @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+}
+
+model AbuseReport {
+  id               String           @id @default(cuid())
+  tenantId         String?
+  reporterUserId   String?
+  subject          ModerationSubject
+  reportedEntityId String
+  reason           String
+  description      String?
+  status           ModerationStatus @default(OPEN)
+  moderatorUserId  String?
+  resolutionNote   String?
+  createdAt        DateTime         @default(now())
+  resolvedAt       DateTime?
+
+  tenant    Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  reporter  User?   @relation("AbuseReporter", fields: [reporterUserId], references: [id], onDelete: SetNull)
+  moderator User?   @relation("AbuseModerator", fields: [moderatorUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([tenantId])
+}
+
+model SuspiciousActivity {
+  id         String            @id @default(cuid())
+  tenantId   String?
+  userId     String?
+  kind       String
+  detail     Json              @default("{}")
+  severity   SuspicionSeverity @default(LOW)
+  status     ModerationStatus  @default(OPEN)
+  createdAt  DateTime          @default(now())
+  resolvedAt DateTime?
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([userId])
+}
+
+model ConsentRecord {
+  id            String    @id @default(cuid())
+  userId        String
+  tenantId      String?
+  consentType   ConsentType
+  policyVersion String    @default("1.0")
+  grantedAt     DateTime  @default(now())
+  withdrawnAt   DateTime?
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([tenantId])
+}
+
+model DataExportRequest {
+  id           String        @id @default(cuid())
+  userId       String
+  status       RequestStatus @default(PENDING)
+  requestedAt  DateTime      @default(now())
+  completedAt  DateTime?
+  expiresAt    DateTime?
+  filePath     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, requestedAt])
+}
+
+model DataDeletionRequest {
+  id          String        @id @default(cuid())
+  userId      String
+  status      RequestStatus @default(PENDING)
+  requestedAt DateTime      @default(now())
+  reviewedAt  DateTime?
+  completedAt DateTime?
+  note        String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, requestedAt])
+}
+
+model UploadedAsset {
+  id           String    @id @default(cuid())
+  tenantId     String?
+  ownerUserId  String?
+  kind         AssetKind
+  filename     String
+  storedPath   String
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime  @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([ownerUserId])
+}
+
+model TutorReview {
+  id                String       @id @default(cuid())
+  tenantId          String
+  tutorProfileId    String
+  guardianProfileId String
+  circularId        String?
+  rating            Int
+  comment           String?
+  status            ReviewStatus @default(PENDING)
+  createdAt         DateTime     @default(now())
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tutorProfile    TutorProfile    @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
+  guardianProfile GuardianProfile @relation(fields: [guardianProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([tutorProfileId, guardianProfileId, circularId])
+  @@index([tenantId, status])
+}

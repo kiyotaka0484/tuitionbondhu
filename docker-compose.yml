@@ -1,0 +1,82 @@
+# ---------------------------------------------------------------------------
+# TuitionBondhu - local and single server production stack
+#
+#   docker compose up -d --build
+#   docker compose exec app npx prisma migrate deploy --schema prisma/schema.prisma
+#   docker compose exec app npx tsx prisma/seed.ts
+#
+# The database has a named volume, so the data survives a container restart.
+# ---------------------------------------------------------------------------
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tuitionbondhu}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-in-production}
+      POSTGRES_DB: ${POSTGRES_DB:-tuitionbondhu}
+      # Deterministic collation so index ordering does not change between hosts.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    # The connection limit is raised explicitly. The API process opens at most
+    # DATABASE_CONNECTION_LIMIT connections, and the limit has to leave room
+    # for a migration, a backup and an operator.
+    command: ["postgres", "-c", "max_connections=200"]
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tuitionbondhu} -d ${POSTGRES_DB:-tuitionbondhu}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      APP_URL: ${APP_URL:-http://localhost:4000}
+      WEB_URL: ${WEB_URL:-http://localhost:4000}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4000}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tuitionbondhu}:${POSTGRES_PASSWORD:-change-me-in-production}@db:5432/${POSTGRES_DB:-tuitionbondhu}?schema=public
+      # How many database connections this process may open. The sum of every
+      # instance has to stay below the server's max_connections.
+      DATABASE_CONNECTION_LIMIT: ${DATABASE_CONNECTION_LIMIT:-10}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set to a long random value}
+      TOKEN_PEPPER: ${TOKEN_PEPPER:?TOKEN_PEPPER must be set to a long random value}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      RATE_LIMIT_WINDOW_MS: ${RATE_LIMIT_WINDOW_MS:-60000}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-300}
+      AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-10}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
+      EMAIL_FROM: ${EMAIL_FROM:-no-reply@example.com}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      STORAGE_DIR: /app/storage
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-4}
+      CUSTOM_DOMAINS_ENABLED: ${CUSTOM_DOMAINS_ENABLED:-false}
+      PUBLIC_BASE_DOMAIN: ${PUBLIC_BASE_DOMAIN:-localhost}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ALLOW_DEMO_SEED: ${ALLOW_DEMO_SEED:-false}
+    volumes:
+      - storage-data:/app/storage
+    ports:
+      - "${APP_PORT:-4000}:4000"
+
+volumes:
+  db-data:
+  storage-data:

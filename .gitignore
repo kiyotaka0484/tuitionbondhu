@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Builds
+dist/
+build/
+*.tsbuildinfo
+
+# Compiled output that must never sit next to the sources, because the
+# bundler would prefer the .js file over the .ts file.
+apps/web/src/**/*.js
+apps/web/src/**/*.d.ts
+apps/web/src/**/*.js.map
+
+# Local environment
+.env
+.env.local
+.env.*.local
+.env.*
+!.env.example
+
+# Local database and uploads
+.local/
+storage/*
+!storage/.gitkeep
+
+# Test output
+test-results/
+playwright-report/
+blob-report/
+coverage/
+
+# Editor and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+yarn-error.log*
