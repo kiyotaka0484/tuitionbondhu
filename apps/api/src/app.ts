@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
 import express, { type Express } from "express";
@@ -180,14 +181,19 @@ export function createApp(): Express {
   app.use("/api/v1", v1);
 
   if (isProduction) {
-    const webDist = path.resolve(process.cwd(), "apps/web/dist");
-    if (fs.existsSync(webDist)) {
-      app.use(express.static(webDist, { maxAge: "1h", index: false }));
-      app.get(/^(?!\/api\/).*/, (_req, res) => {
-        res.sendFile(path.join(webDist, "index.html"));
-      });
-    }
+  const currentFile = fileURLToPath(import.meta.url);
+  const apiDist = path.dirname(currentFile);
+  const webDist = path.resolve(apiDist, "../../../web/dist");
+
+  if (fs.existsSync(path.join(webDist, "index.html"))) {
+    app.use(express.static(webDist, { maxAge: "1h", index: false }));
+    app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
+      res.sendFile(path.join(webDist, "index.html"));
+    });
+  } else {
+    logger.error({ webDist }, "built frontend directory not found");
   }
+}
 
   app.use(notFoundHandler);
   app.use(errorHandler);
