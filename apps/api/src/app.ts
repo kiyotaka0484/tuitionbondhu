@@ -183,7 +183,7 @@ export function createApp(): Express {
   if (isProduction) {
   const currentFile = fileURLToPath(import.meta.url);
   const apiDist = path.dirname(currentFile);
-  const webDist = path.resolve(apiDist, "../../../web/dist");
+  const webDist = path.resolve(apiDist, "../../web/dist");
 
   if (fs.existsSync(path.join(webDist, "index.html"))) {
     app.use(express.static(webDist, { maxAge: "1h", index: false }));
