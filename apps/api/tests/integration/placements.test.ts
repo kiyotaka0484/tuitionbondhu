@@ -282,6 +282,29 @@ describe("agency analytics", () => {
     expect(analytics.body.data.lowResponseCirculars.length).toBe(1);
     expect(analytics.body.data.lowResponseCirculars[0].title).toBe("Nobody applied");
   });
+
+  it("allows an agency staff member to load analytics", async () => {
+    const agency = await createAgency({ slug: "analytics-staff-agency", name: "Analytics Staff Agency" });
+    await createUser({ email: "staff@analytics-staff-agency.test", tenantId: agency.id, role: "AGENCY_STAFF" });
+
+    const { agent, csrfToken } = await loginAs("staff@analytics-staff-agency.test");
+    const analytics = await withTenant(agent, csrfToken, "analytics-staff-agency").get("/agency/analytics");
+
+    expect(analytics.status).toBe(200);
+    expect(analytics.body.data.circulars.total).toBe(0);
+  });
+
+  it("keeps platform administrators out of agency analytics", async () => {
+    const agency = await createAgency({ slug: "analytics-platform-agency", name: "Analytics Platform Agency" });
+    const platform = await createAgency({ slug: "analytics-platform", name: "Analytics Platform" });
+    await createUser({ email: "admin@analytics-platform.test", tenantId: platform.id, role: "PLATFORM_ADMIN" });
+
+    const { agent, csrfToken } = await loginAs("admin@analytics-platform.test");
+    const analytics = await withTenant(agent, csrfToken, agency.slug).get("/agency/analytics");
+
+    expect(analytics.status).toBe(403);
+    expect(analytics.body.error.code).toBe("FORBIDDEN");
+  });
 });
 
 describe("moderation and privacy requests", () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { GUARDIAN, OTHER_OWNER, OWNER, STAFF, TUTOR, signIn, uniqueSuffix } from "./helpers.js";
+import { GUARDIAN, OTHER_OWNER, OWNER, PLATFORM_ADMIN, STAFF, TUTOR, signIn, uniqueSuffix } from "./helpers.js";
 
 /**
  * The core workflow of the product, from a tutor registering to a media fee
@@ -191,6 +191,14 @@ test.describe("core tuition workflow", () => {
 });
 
 test.describe("access control", () => {
+  test("a platform administrator is redirected away from agency analytics", async ({ page }) => {
+    await signIn(page, PLATFORM_ADMIN.email, PLATFORM_ADMIN.password);
+    await page.goto("/workspace/agency/analytics");
+
+    await page.waitForURL(/\/workspace\/platform$/, { timeout: 20_000 });
+    await expect(page.getByText("Something went wrong")).toHaveCount(0);
+  });
+
   test("an unauthorised visitor cannot open a restricted page", async ({ page }) => {
     await page.goto("/workspace/agency/circulars");
     await page.waitForURL(/\/login/, { timeout: 20_000 });
@@ -221,6 +229,14 @@ test.describe("access control", () => {
 });
 
 test.describe("public portal privacy", () => {
+  test("the public landing page exposes a working Live Demo link", async ({ page }) => {
+    await page.goto("/");
+
+    const liveDemo = page.getByRole("link", { name: /Live Demo/i }).first();
+    await expect(liveDemo).toBeVisible();
+    await expect(liveDemo).toHaveAttribute("href", "/login");
+  });
+
   test("a public circular does not reveal guardian contact details", async ({ page }) => {
     await page.goto(`/agency/${OWNER.tenant}/circulars`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 20_000 });

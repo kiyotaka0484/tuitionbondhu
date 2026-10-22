@@ -125,7 +125,9 @@ credit card or API key is needed for the core product.
 cd tuitionbondhu
 
 npm install
+npm run db:generate    # generate the Prisma client before migrations or seed
 npm run db:start        # starts the bundled PostgreSQL on port 55432
+npm run db:status       # verify PostgreSQL is ready; db:start may detach on Node 24
 npm run db:migrate      # applies prisma/migrations
 npm run db:seed         # loads the demonstration dataset (optional)
 
@@ -136,8 +138,10 @@ npm run dev:web         # web on http://localhost:5173
 Open <http://localhost:5173>. The public portal of the first demonstration
 agency is at <http://localhost:5173/agency/shonno-tuition>.
 
-`npm run setup` performs the install-time steps (install, database, migrate,
-seed) in one command.
+`npm run setup` performs the install-time steps (install, Prisma client
+generation, database, migrate, seed) in one command. If `db:start` returns
+after starting PostgreSQL on Node 24, run `npm run db:status` and continue with
+the migration step.
 
 > **npm 11 and later** ask before they run a package's install scripts. If the
 > database helper cannot start, approve the scripts once with
@@ -203,8 +207,8 @@ Run from `tuitionbondhu/`.
 | `npm run lint` | Same as typecheck (the compiler is the linter) |
 | `npm test` | API and web unit/integration tests |
 | `npm run test:api` | API tests only (113 tests against a real PostgreSQL) |
-| `npm run test:web` | Web tests only (28 tests) |
-| `npm run test:e2e` | Playwright end-to-end tests (22 tests, desktop and mobile) |
+| `npm run test:web` | Web tests only (30 tests) |
+| `npm run test:e2e` | Playwright end-to-end tests (23 tests, desktop and mobile) |
 | `npm run test:e2e:install` | Download the Playwright browser |
 | `npm run db:start` / `db:stop` / `db:status` | Manage the local PostgreSQL |
 | `npm run db:migrate` | Apply the committed migrations |

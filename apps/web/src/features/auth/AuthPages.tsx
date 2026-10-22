@@ -58,7 +58,6 @@ export function LoginPage() {
   const { login, user, memberships, setActiveTenant } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
-  const [searchParams] = useSearchParams();
 
   const form = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
@@ -69,8 +68,10 @@ export function LoginPage() {
     mutationFn: (values: LoginValues) => login(values.email, values.password),
     onSuccess: () => {
       toast.push(t("auth.welcome"));
-      const next = searchParams.get("next");
-      navigate(next ?? "/workspace");
+      // The destination must be derived from the authenticated account. A
+      // stale deep link can point a platform administrator at the agency
+      // shell, where the API correctly rejects agency-only requests.
+      navigate("/workspace");
     },
     onError: (error) => {
       toast.push(error instanceof ApiError ? error.message : t("error.generic"), "error");

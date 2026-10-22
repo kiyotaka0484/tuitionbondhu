@@ -30,6 +30,11 @@ export const GUARDIAN = {
   password: DEMO_PASSWORD,
 };
 
+export const PLATFORM_ADMIN = {
+  email: "admin@tuitionbondhu.test",
+  password: DEMO_PASSWORD,
+};
+
 export async function signIn(page: Page, email: string, password: string): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("Email address").fill(email);

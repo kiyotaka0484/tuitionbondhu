@@ -97,6 +97,12 @@ Everything else in `.env.example` works as it is for local development.
 
 ## 5. Start the database
 
+Generate the Prisma client before the first migration or seed:
+
+```powershell
+npm run db:generate
+```
+
 ```powershell
 npm run db:start
 ```
@@ -107,12 +113,17 @@ You should see:
 [postgres] ready: postgresql://tuitionbondhu@127.0.0.1:55432/tuitionbondhu?schema=public
 ```
 
-The command keeps running in that window. Leave it open and use a second
-terminal for the application. To check the server at any time:
+On Node 20-22 the command normally remains attached. On Node 24 it may return
+after PostgreSQL has started in the background; that is expected. Always verify
+readiness before continuing:
 
 ```powershell
 npm run db:status
 ```
+
+If the status check reports that PostgreSQL is ready, continue with migrations
+even if `db:start` itself returned a non-zero exit code after starting the
+server.
 
 To stop it, press `Ctrl+C` in the database window, or run `npm run db:stop`
 from another terminal.
@@ -212,6 +223,9 @@ npm run dev:web
 npm test              # API and web tests
 npm run test:e2e      # end-to-end tests in a real browser
 ```
+
+API and browser tests use `NODE_ENV=test` and the isolated
+`tuitionbondhu_test` database. Never point these commands at production.
 
 The first end-to-end run needs the browser:
 

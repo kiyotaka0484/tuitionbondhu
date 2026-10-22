@@ -93,7 +93,7 @@ export async function createAgency(input: {
 export async function createUser(input: {
   email: string;
   fullName?: string;
-  role?: "AGENCY_OWNER" | "AGENCY_STAFF";
+  role?: "PLATFORM_ADMIN" | "AGENCY_OWNER" | "AGENCY_STAFF";
   tenantId?: string;
   permissions?: string[];
   password?: string;

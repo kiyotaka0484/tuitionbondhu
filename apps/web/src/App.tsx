@@ -70,6 +70,7 @@ import {
   PlatformAuditPage,
 } from "./features/platform/PlatformPages";
 import { NotificationsPage, AccountSettingsPage } from "./features/account/AccountPages";
+import { canAccessWorkspace, workspacePath, type WorkspaceKind } from "./lib/workspace";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -77,6 +78,25 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 
   if (loading) return <Spinner />;
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
+  return <>{children}</>;
+}
+
+/** Keeps a deep link from selecting a workspace that does not belong to the signed-in account. */
+function RequireWorkspace({ kind, children }: { kind: WorkspaceKind; children: React.ReactNode }) {
+  const { memberships, tutorProfile, guardianProfile, isPlatformAdmin, loading } = useAuth();
+
+  if (loading) return <Spinner />;
+
+  const identity = {
+    isPlatformAdmin,
+    hasAgencyMembership: memberships.length > 0,
+    hasTutorProfile: Boolean(tutorProfile),
+    hasGuardianProfile: Boolean(guardianProfile),
+  };
+  if (!canAccessWorkspace(kind, identity)) {
+    return <Navigate to={workspacePath(identity)} replace />;
+  }
+
   return <>{children}</>;
 }
 
@@ -157,10 +177,13 @@ function WorkspaceHome() {
 
   if (loading) return <Spinner />;
 
-  if (isPlatformAdmin) return <Navigate to="/workspace/platform" replace />;
-  if (memberships.length > 0) return <Navigate to="/workspace/agency" replace />;
-  if (tutorProfile) return <Navigate to="/workspace/tutor" replace />;
-  if (guardianProfile) return <Navigate to="/workspace/guardian" replace />;
+  const destination = workspacePath({
+    isPlatformAdmin,
+    hasAgencyMembership: memberships.length > 0,
+    hasTutorProfile: Boolean(tutorProfile),
+    hasGuardianProfile: Boolean(guardianProfile),
+  });
+  if (destination !== "/workspace") return <Navigate to={destination} replace />;
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-10">
@@ -276,15 +299,17 @@ function AppRoutes() {
         path="/workspace/tutor/*"
         element={
           <RequireAuth>
-            <WorkspaceLayout items={tutorNav} title="Tutor">
-              <Routes>
-                <Route index element={<TutorDashboardPage />} />
-                <Route path="find" element={<TutorFindCircularsPage />} />
-                <Route path="applications" element={<TutorApplicationsPage />} />
-                <Route path="saved" element={<SavedCircularsPage />} />
-                <Route path="profile" element={<TutorProfilePage />} />
-              </Routes>
-            </WorkspaceLayout>
+            <RequireWorkspace kind="tutor">
+              <WorkspaceLayout items={tutorNav} title="Tutor">
+                <Routes>
+                  <Route index element={<TutorDashboardPage />} />
+                  <Route path="find" element={<TutorFindCircularsPage />} />
+                  <Route path="applications" element={<TutorApplicationsPage />} />
+                  <Route path="saved" element={<SavedCircularsPage />} />
+                  <Route path="profile" element={<TutorProfilePage />} />
+                </Routes>
+              </WorkspaceLayout>
+            </RequireWorkspace>
           </RequireAuth>
         }
       />
@@ -293,14 +318,16 @@ function AppRoutes() {
         path="/workspace/guardian/*"
         element={
           <RequireAuth>
-            <WorkspaceLayout items={guardianNav} title="Guardian">
-              <Routes>
-                <Route index element={<GuardianDashboardPage />} />
-                <Route path="requests" element={<GuardianRequestsPage />} />
-                <Route path="requests/new" element={<GuardianRequestFormPage />} />
-                <Route path="profile" element={<AccountSettingsPage />} />
-              </Routes>
-            </WorkspaceLayout>
+            <RequireWorkspace kind="guardian">
+              <WorkspaceLayout items={guardianNav} title="Guardian">
+                <Routes>
+                  <Route index element={<GuardianDashboardPage />} />
+                  <Route path="requests" element={<GuardianRequestsPage />} />
+                  <Route path="requests/new" element={<GuardianRequestFormPage />} />
+                  <Route path="profile" element={<AccountSettingsPage />} />
+                </Routes>
+              </WorkspaceLayout>
+            </RequireWorkspace>
           </RequireAuth>
         }
       />
@@ -309,25 +336,27 @@ function AppRoutes() {
         path="/workspace/agency/*"
         element={
           <RequireAuth>
-            <WorkspaceLayout items={agencyNav} title="Agency">
-              <Routes>
-                <Route index element={<AgencyDashboardPage />} />
-                <Route path="circulars" element={<AgencyCircularsPage />} />
-                <Route path="circulars/new" element={<AgencyCircularEditorPage />} />
-                <Route path="circulars/:id" element={<AgencyCircularEditorPage />} />
-                <Route path="applications" element={<AgencyApplicationsPage />} />
-                <Route path="placements" element={<AgencyPlacementsPage />} />
-                <Route path="fees" element={<RequirePermission permission="fee.read"><AgencyFeesPage /></RequirePermission>} />
-                <Route path="tutors" element={<AgencyTutorsPage />} />
-                <Route path="guardians" element={<AgencyGuardiansPage />} />
-                <Route path="requests" element={<AgencyRequestInboxPage />} />
-                <Route path="staff" element={<RequirePermission permission="staff.manage"><AgencyStaffPage /></RequirePermission>} />
-                <Route path="branding" element={<RequirePermission permission="branding.manage"><AgencyBrandingPage /></RequirePermission>} />
-                <Route path="analytics" element={<AgencyAnalyticsPage />} />
-                <Route path="moderation" element={<RequirePermission permission="audit.view"><AgencyModerationPage /></RequirePermission>} />
-                <Route path="audit" element={<RequirePermission permission="audit.view"><AgencyAuditPage /></RequirePermission>} />
-              </Routes>
-            </WorkspaceLayout>
+            <RequireWorkspace kind="agency">
+              <WorkspaceLayout items={agencyNav} title="Agency">
+                <Routes>
+                  <Route index element={<AgencyDashboardPage />} />
+                  <Route path="circulars" element={<AgencyCircularsPage />} />
+                  <Route path="circulars/new" element={<AgencyCircularEditorPage />} />
+                  <Route path="circulars/:id" element={<AgencyCircularEditorPage />} />
+                  <Route path="applications" element={<AgencyApplicationsPage />} />
+                  <Route path="placements" element={<AgencyPlacementsPage />} />
+                  <Route path="fees" element={<RequirePermission permission="fee.read"><AgencyFeesPage /></RequirePermission>} />
+                  <Route path="tutors" element={<AgencyTutorsPage />} />
+                  <Route path="guardians" element={<AgencyGuardiansPage />} />
+                  <Route path="requests" element={<AgencyRequestInboxPage />} />
+                  <Route path="staff" element={<RequirePermission permission="staff.manage"><AgencyStaffPage /></RequirePermission>} />
+                  <Route path="branding" element={<RequirePermission permission="branding.manage"><AgencyBrandingPage /></RequirePermission>} />
+                  <Route path="analytics" element={<AgencyAnalyticsPage />} />
+                  <Route path="moderation" element={<RequirePermission permission="audit.view"><AgencyModerationPage /></RequirePermission>} />
+                  <Route path="audit" element={<RequirePermission permission="audit.view"><AgencyAuditPage /></RequirePermission>} />
+                </Routes>
+              </WorkspaceLayout>
+            </RequireWorkspace>
           </RequireAuth>
         }
       />
@@ -336,16 +365,18 @@ function AppRoutes() {
         path="/workspace/platform/*"
         element={
           <RequireAuth>
-            <WorkspaceLayout items={platformNav} title="Platform">
-              <Routes>
-                <Route index element={<PlatformOverviewPage />} />
-                <Route path="tenants" element={<RequirePermission permission="platform.tenants.read"><PlatformTenantsPage /></RequirePermission>} />
-                <Route path="accounts" element={<RequirePermission permission="platform.users.suspend"><PlatformAccountsPage /></RequirePermission>} />
-                <Route path="reports" element={<RequirePermission permission="platform.moderation.read"><PlatformReportsPage /></RequirePermission>} />
-                <Route path="audit" element={<PlatformAuditPage />} />
-                <Route path="health" element={<PlatformOverviewPage />} />
-              </Routes>
-            </WorkspaceLayout>
+            <RequireWorkspace kind="platform">
+              <WorkspaceLayout items={platformNav} title="Platform">
+                <Routes>
+                  <Route index element={<PlatformOverviewPage />} />
+                  <Route path="tenants" element={<RequirePermission permission="platform.tenants.read"><PlatformTenantsPage /></RequirePermission>} />
+                  <Route path="accounts" element={<RequirePermission permission="platform.users.suspend"><PlatformAccountsPage /></RequirePermission>} />
+                  <Route path="reports" element={<RequirePermission permission="platform.moderation.read"><PlatformReportsPage /></RequirePermission>} />
+                  <Route path="audit" element={<PlatformAuditPage />} />
+                  <Route path="health" element={<PlatformOverviewPage />} />
+                </Routes>
+              </WorkspaceLayout>
+            </RequireWorkspace>
           </RequireAuth>
         }
       />
